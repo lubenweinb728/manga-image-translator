@@ -1,0 +1,15 @@
+# Native Linux Intel GPU override. CPU usage requires only compose.openvino.yml.
+services:
+  translator:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID:-1001}"
+    command:
+      - local
+      - -i
+      - /imgs
+      - -o
+      - /imgs-translated
+      - --config-file=/config/config-example.json
+      - --use-igpu

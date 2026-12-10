@@ -1,4 +1,3 @@
-import tempfile
 import subprocess
 import math
 import cv2
@@ -68,8 +67,10 @@ script_template = """
 
 
 def gimp_render(out_file, ctx: Context):
-    input_file = os.path.join(tempfile.gettempdir(), ".gimp_input.png")
-    mask_file = os.path.join(tempfile.gettempdir(), ".gimp_mask.png")
+    # The exporter's staging directory is removed even if GIMP is interrupted.
+    staging_dir = os.path.dirname(out_file)
+    input_file = os.path.join(staging_dir, ".gimp_input.png")
+    mask_file = os.path.join(staging_dir, ".gimp_mask.png")
 
     extension = out_file.split(".")[-1]
 

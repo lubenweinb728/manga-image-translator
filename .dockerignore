@@ -26,3 +26,9 @@ MangaStudio_Data/studio_config.json
 fonts/*.ttf
 fonts/*.ttc
 fonts/*.otf
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+/config
+/imgs
+/imgs-translated

@@ -1,4 +1,6 @@
 import os
+from contextlib import contextmanager
+from tempfile import TemporaryDirectory
 from PIL import Image
 from abc import abstractmethod
 from .rendering.gimp_render import gimp_render
@@ -33,6 +35,16 @@ class ExportFormat():
     def _save(self, result: Image.Image, dest: str, ctx: Context):
         pass
 
+@contextmanager
+def staged_output(dest: str):
+    """Publish a complete file atomically from the destination filesystem."""
+    directory, filename = os.path.split(os.path.abspath(dest))
+    with TemporaryDirectory(prefix='.manga-output-', dir=directory) as staging:
+        staged = os.path.join(staging, filename)
+        yield staged
+        os.replace(staged, dest)
+
+
 def save_result(result: Image.Image, dest: str, ctx: Context):
     _, ext = os.path.splitext(dest)
     ext = ext[1:]
@@ -40,7 +52,8 @@ def save_result(result: Image.Image, dest: str, ctx: Context):
         raise FormatNotSupportedException(ext)
 
     format_handler: ExportFormat = OUTPUT_FORMATS[ext]
-    format_handler.save(result, dest, ctx)
+    with staged_output(dest) as staged:
+        format_handler.save(result, staged, ctx)
 
 
 # -- Format Implementations

@@ -2,6 +2,7 @@ import os
 import sys
 import asyncio
 import logging
+import signal
 from argparse import Namespace
 
 from manga_translator import Config
@@ -77,7 +78,44 @@ async def dispatch(args: Namespace):
         import json
         config = Config.schema()
         print(json.dumps(config, indent=2))
+def run_local(args: Namespace):
+    main_task = None
+    stopping = False
 
+    async def translate():
+        nonlocal main_task
+        main_task = asyncio.current_task()
+        await dispatch(args)
+
+    def stop(signum, frame):
+        nonlocal stopping
+        if stopping:
+            return
+        stopping = True
+        if main_task is None:
+            raise KeyboardInterrupt
+        if main_task.done():
+            return
+        loop = main_task.get_loop()
+        active_task = asyncio.current_task(loop=loop)
+        if active_task is None:
+            # Wake the selector if the loop is waiting for network I/O.
+            loop.call_soon_threadsafe(main_task.cancel)
+            return
+        if active_task is not main_task:
+            main_task.cancel()
+        # Interrupt synchronous work, including image encoding, before it
+        # can publish a result. Cancellation also unwinds awaited work.
+        raise asyncio.CancelledError
+
+    handlers = {}
+    try:
+        for stop_signal in (signal.SIGINT, signal.SIGTERM):
+            handlers[stop_signal] = signal.signal(stop_signal, stop)
+        asyncio.run(translate())
+    finally:
+        for stop_signal, handler in handlers.items():
+            signal.signal(stop_signal, handler)
 
 
 if __name__ == '__main__':
@@ -92,7 +130,10 @@ if __name__ == '__main__':
         if args.mode != 'web':
             logger.debug(args)
 
-        asyncio.run(dispatch(args))
+        if args.mode == 'local':
+            run_local(args)
+        else:
+            asyncio.run(dispatch(args))
     except KeyboardInterrupt:
         print('\nTranslation cancelled by user.')
         sys.exit(0)

@@ -250,6 +250,8 @@ def start_translator_client_proc(host: str, port: int, nonce: str, params: Names
         '--port', str(port),
         '--nonce', nonce,
     ]
+    if getattr(params, 'use_igpu', False):
+        cmds.append('--use-igpu')
     if params.use_gpu:
         cmds.append('--use-gpu')
     if params.use_gpu_limited:

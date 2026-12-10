@@ -1,0 +1,18 @@
+services:
+  translator:
+    image: manga-translator:0.1.1-openvino
+    build:
+      context: .
+      target: runtime
+    init: true
+    volumes:
+      - ./config:/config
+      - ./imgs:/imgs
+      - ./imgs-translated:/imgs-translated
+    command:
+      - local
+      - -i
+      - /imgs
+      - -o
+      - /imgs-translated
+      - --config-file=/config/config-example.json

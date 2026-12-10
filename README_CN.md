@@ -1,17 +1,17 @@
-# Manga Image Translator · v0.1
+# Manga Image Translator · v0.1.1
 
 **该版本为自用项目，欢迎继续开发**
 
 基于 [manga-image-translator](https://github.com/zyddnys/manga-image-translator) 的漫画图片翻译分支，支持检测、OCR、翻译、修复与排版，增加 Intel OpenVINO 适配。此处 v0.1 是首次正式整理发布的版本，忽略开发期间的计划版本编号。
 
-[修改明细](RELEASE_NOTES_v0.1.md) · [OpenVINO 说明](OPENVINO_CN.md) · [许可证](LICENSE)
+[修改明细](CHANGELOG_CN.md) · [Docker 说明](DOCKER_OPENVINO_CN.md) · [OpenVINO 说明](OPENVINO_CN.md) · [许可证](LICENSE)
 
 ## 环境安装
 
 建议使用 Python 3.10（本版在 Windows / Python 3.10.11 验证；其他 Python 版本需自行确认依赖兼容性）。安装 Git 和 C++ 编译工具；Windows 使用 Microsoft C++ Build Tools 的 C++ 桌面开发组件，Ubuntu 可安装 `git build-essential python3-venv libgl1 libglib2.0-0`。`pydensecrf` 从源码构建，因此使用源码 ZIP 也需要 Git。
 
 ```powershell
-git clone --branch v0.1 https://github.com/lubenweinb728/manga-image-translator.git
+git clone --branch v0.1.1 https://github.com/lubenweinb728/manga-image-translator.git
 cd manga-image-translator
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip "setuptools>=68,<82" wheel
@@ -79,7 +79,7 @@ npm ci
 npm run dev
 ```
 
-开发页面默认 http://localhost:5173 。生产构建使用 `npm run build`，启动使用 `npm start`。当前服务器启动参数保留原版 CPU/GPU 路径，OpenVINO 使用上面的 CLI；不要把 `--use-igpu` 直接传给服务器。Docker 相关文件保留为构建入口，本版以本机 Python 流程为主要验证范围。
+开发页面默认 http://localhost:5173 。生产构建使用 `npm run build`，启动使用 `npm start`。服务器可追加 `--use-igpu`，该参数会传递给自动启动的翻译进程。OpenVINO/CPU 专用 Docker 镜像的构建、目录挂载和运行方式见 [DOCKER_OPENVINO_CN.md](DOCKER_OPENVINO_CN.md)。
 
 ## 回归测试
 

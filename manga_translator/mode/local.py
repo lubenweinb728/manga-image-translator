@@ -1,7 +1,9 @@
+import asyncio
 import json
 import os
 import gc
 import copy
+import shutil
 from typing import Union, List
 import time  
 
@@ -9,12 +11,12 @@ from PIL import Image
 import psutil
 
 from manga_translator import MangaTranslator, Context, TranslationInterrupt, Config
-from ..save import save_result
+from ..save import save_result, staged_output
 from ..translators import (
     LanguageUnsupportedException,
     dispatch as dispatch_translation,
 )
-from ..utils import natural_sort, replace_prefix, get_color_name, rgb2hex, get_logger
+from ..utils import BASE_PATH, natural_sort, replace_prefix, get_color_name, rgb2hex, get_logger
 
 # 使用专用的local logger
 logger = get_logger('local')
@@ -67,7 +69,7 @@ def force_cleanup():
     try:
         import ctypes
         ctypes.windll.kernel32.SetProcessWorkingSetSize(-1, -1, -1)
-    except:
+    except Exception:
         pass
 
 class MangaTranslatorLocal(MangaTranslator):
@@ -84,8 +86,32 @@ class MangaTranslatorLocal(MangaTranslator):
         self.prep_manual = params.get('prep_manual', None)
         self.batch_size = params.get('batch_size', 1)
         self.disable_memory_optimization = params.get('disable_memory_optimization', False)
+        self._pending_debug_dirs = {}
 
     async def translate_path(self, path: str, dest: str = None, params: dict[str, Union[int, str]] = None):
+        try:
+            await self._translate_path(path, dest, params)
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            for directories in self._pending_debug_dirs.values():
+                for directory in directories:
+                    try:
+                        shutil.rmtree(directory)
+                    except FileNotFoundError:
+                        pass
+                    except OSError as error:
+                        logger.warning(f'Could not remove interrupted image files: {error}')
+            raise
+        finally:
+            self._pending_debug_dirs.clear()
+
+    def _set_image_context(self, config: Config, image=None):
+        super()._set_image_context(config, image)
+        if self.verbose or not self.result_sub_folder:
+            directory = os.path.join(BASE_PATH, 'result', self.result_sub_folder, self._get_image_subfolder())
+            if not os.path.exists(directory):
+                self._pending_debug_dirs.setdefault(id(image), set()).add(directory)
+
+    async def _translate_path(self, path: str, dest: str, params: dict[str, Union[int, str]]):
         """
         Translates an image or folder (recursively) specified through the path.
         """
@@ -248,7 +274,7 @@ class MangaTranslatorLocal(MangaTranslator):
             if ext != '.txt':
                 dest = p + '.txt'
             logger.info(f'Saving "{dest}"')
-            with open(dest, 'w') as f:
+            with staged_output(dest) as staged, open(staged, 'w') as f:
                 f.write('\n'.join(translated_sentences))
             return True
 
@@ -275,12 +301,14 @@ class MangaTranslatorLocal(MangaTranslator):
 
             # Save result
             if self.skip_no_text and not ctx.text_regions:
+                self._pending_debug_dirs.pop(id(img), None)
                 logger.debug('Not saving due to --skip-no-text')
                 return True
             if result:
                 logger.info(f'Saving "{dest}"')
                 ctx.save_quality = self.save_quality
                 save_result(result, dest, ctx)
+                self._pending_debug_dirs.pop(id(img), None)
                 await self._report_progress('saved', True)
 
                 if self.save_text or self.save_text_file or self.prep_manual:
@@ -289,7 +317,8 @@ class MangaTranslatorLocal(MangaTranslator):
                         p, ext = os.path.splitext(dest)
                         img_filename = p + '-orig' + ext
                         img_path = os.path.join(os.path.dirname(dest), img_filename)
-                        img.save(img_path, quality=self.save_quality)
+                        with staged_output(img_path) as staged:
+                            img.save(staged, quality=self.save_quality)
                     if self.text_regions:
                         self._save_text_to_file(path, ctx)
                 return True
@@ -426,6 +455,7 @@ class MangaTranslatorLocal(MangaTranslator):
                 for j, (ctx, (img, _, file_path, output_dest)) in enumerate(zip(batch_results, batch)):
                     # 检查是否应该跳过没有文本的图片（遵循skip_no_text参数）
                     if self.skip_no_text and ctx and not ctx.text_regions:
+                        self._pending_debug_dirs.pop(id(img), None)
                         logger.debug(f'Not saving due to --skip-no-text: {file_path}')
                         continue
                         
@@ -438,6 +468,7 @@ class MangaTranslatorLocal(MangaTranslator):
                         save_ctx.save_quality = self.save_quality
                         
                         save_result(ctx.result, output_dest, save_ctx)
+                        self._pending_debug_dirs.pop(id(img), None)
                         translated_count += 1
                         
                         # 保存文本文件（如果需要）
@@ -446,7 +477,8 @@ class MangaTranslatorLocal(MangaTranslator):
                                 p, ext = os.path.splitext(output_dest)
                                 img_filename = p + '-orig' + ext
                                 img_path = os.path.join(os.path.dirname(output_dest), img_filename)
-                                img.save(img_path, quality=self.save_quality)
+                                with staged_output(img_path) as staged:
+                                    img.save(staged, quality=self.save_quality)
                             if ctx.text_regions:
                                 self._save_text_to_file(file_path, ctx)
                     else:
@@ -499,13 +531,13 @@ class MangaTranslatorLocal(MangaTranslator):
                                 os.makedirs(os.path.dirname(output_dest), exist_ok=True)
                                 
                                 # 保存原图到目标位置
-                                if self.save_quality and self.save_quality < 100:
-                                    # 如果设置了压缩质量，转换为RGB并压缩保存
-                                    img_copy = img.convert('RGB') if img.mode != 'RGB' else img.copy()
-                                    img_copy.save(output_dest, quality=self.save_quality, format='JPEG')
-                                else:
-                                    # 保持原始格式和质量
-                                    img.save(output_dest)
+                                with staged_output(output_dest) as staged:
+                                    if self.save_quality and self.save_quality < 100:
+                                        img_copy = img.convert('RGB') if img.mode != 'RGB' else img.copy()
+                                        img_copy.save(staged, quality=self.save_quality, format='JPEG')
+                                    else:
+                                        img.save(staged)
+                                self._pending_debug_dirs.pop(id(img), None)
                                 
                                 logger.info(f'Original image saved: "{output_dest}"')
                                 translated_count += 1  # 即使是原图也计入处理数量

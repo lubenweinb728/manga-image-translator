@@ -70,3 +70,8 @@ node_modules/
 *.bin
 *.pth
 *.safetensors
+/config/*
+!/config/config-example.json
+/imgs/
+/imgs-translated/
+/docker-pytest.xml
